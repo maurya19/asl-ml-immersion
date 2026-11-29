@@ -173,6 +173,38 @@ If `INSURANCE_MCP_URL` is unset, the workflow runs the same steps in-process.
 Any other MCP client can connect to the same URL. The server has no
 authentication, so add it before exposing the server beyond localhost.
 
+### Running the Agent as an A2A Server
+
+The claim processing agent can also be called by other agents over the
+[A2A (Agent2Agent) protocol](https://a2a-protocol.org). A2A is agent to agent
+(send a claim, get a decision); MCP is agent to tool. They combine: the A2A agent's
+`process_claim` tool runs the workflow through the MCP server when `INSURANCE_MCP_URL` is set.
+
+```bash
+# Optional: start the MCP server first (see above) and set INSURANCE_MCP_URL
+
+# Start the A2A server (port 8001, override with A2A_PORT; bind/advertised host with A2A_HOST)
+python -m insurance_agent.a2a_server
+
+# Agent card
+curl http://localhost:8001/.well-known/agent-card.json
+```
+
+Send a claim from Python, or use `make_remote_claim_agent()` as a `sub_agent` of your own ADK agent:
+
+```python
+import asyncio
+from insurance_agent.a2a_client import submit_claim
+
+claim = {"claim_id": "CLAIM-1", "policy_number": "POL-123456", "claim_type": "auto",
+         "incident_date": "2026-10-01", "claim_amount": 1873.45}
+print(asyncio.run(submit_claim(claim, "http://localhost:8001")))
+```
+
+The server runs the root agent, which calls Gemini, so it needs Google credentials
+(`insurance_agent/.env`; with Vertex AI run `gcloud auth application-default login`).
+The A2A server has no authentication, so keep it on localhost until that is added.
+
 ### Running the Tests
 
 Run these from the `adk-insurance-claim` directory with the virtual environment active
@@ -182,6 +214,10 @@ Run these from the `adk-insurance-claim` directory with the virtual environment 
 # MCP server tests: tools, step chaining, and an end-to-end check that the
 # workflow gives the same result through MCP as in-process
 python -m pytest test_mcp_server.py -v
+
+# A2A server and client tests: agent card, and a claim sent over A2A to a
+# stand-in agent (no Google credentials needed)
+python -m pytest test_a2a_server.py -v
 
 # Fraud detection scripts (print their results; exit code 0 means they ran)
 python test_fraud_detection.py
