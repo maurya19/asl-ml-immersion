@@ -1,0 +1,28 @@
+{
+  "agents": [
+    {
+      "name": "insurance_claim_processor",
+      "protocol": "a2a",
+      "description": "Processes an insurance claim and returns a decision (approved, rejected or requires_review).",
+      "url": "http://localhost:8001",
+      "url_env": "INSURANCE_A2A_URL",
+      "capabilities": ["claim_processing"]
+    }
+  ],
+  "mcp_servers": [
+    {
+      "name": "insurance_claim_steps",
+      "protocol": "mcp",
+      "description": "The claim workflow steps as MCP tools.",
+      "url": "http://localhost:4200/mcp",
+      "url_env": "INSURANCE_MCP_URL",
+      "capabilities": [
+        "claim_ingestion",
+        "policy_validation",
+        "fraud_check",
+        "payout_estimation"
+      ],
+      "tools": ["ingest_claim", "validate_policy", "check_fraud", "estimate_payout"]
+    }
+  ]
+}

@@ -205,6 +205,34 @@ The server runs the root agent, which calls Gemini, so it needs Google credentia
 (`insurance_agent/.env`; with Vertex AI run `gcloud auth application-default login`).
 The A2A server has no authentication, so keep it on localhost until that is added.
 
+### Discovering Agents and Collaborating (A2A + MCP)
+
+Agents and tool servers are found by capability through the registry,
+`insurance_agent/registry.json`, not by hard-coded URL. Each entry lists a `url` and its
+`capabilities`; the `url_env` variable (`INSURANCE_A2A_URL`, `INSURANCE_MCP_URL`) overrides the
+URL for a deployment, and `INSURANCE_REGISTRY` points at a different registry file.
+
+```python
+import asyncio
+from insurance_agent import registry
+
+card = asyncio.run(registry.discover_agent_card("claim_processing"))  # live A2A agent card
+print(card["name"], [s["id"] for s in card["skills"]])
+```
+
+`claim_intake_agent` shows the two protocols working together. It looks up the MCP server
+(`claim_ingestion`) and the A2A claim agent (`claim_processing`) in the registry, calls the MCP tools
+`ingest_claim` and `validate_policy` to structure and pre-check a customer's claim, then sends the
+claim to the claim agent over A2A and reports its decision.
+
+```bash
+python -m insurance_agent.mcp_server      # terminal 1: MCP tools (port 4200)
+python -m insurance_agent.a2a_server      # terminal 2: claim agent over A2A (port 8001)
+adk web                                   # terminal 3: pick claim_intake_agent
+```
+
+Both agents call Gemini, so both need the Google credentials from `insurance_agent/.env`.
+
 ### Running the Tests
 
 Run these from the `adk-insurance-claim` directory with the virtual environment active
@@ -218,6 +246,10 @@ python -m pytest test_mcp_server.py -v
 # A2A server and client tests: agent card, and a claim sent over A2A to a
 # stand-in agent (no Google credentials needed)
 python -m pytest test_a2a_server.py -v
+
+# Registry lookup, live agent-card discovery, and the intake agent calling an MCP
+# server and an A2A agent together (scripted LLM, no Google credentials needed)
+python -m pytest test_discovery_collaboration.py -v
 
 # Fraud detection scripts (print their results; exit code 0 means they ran)
 python test_fraud_detection.py

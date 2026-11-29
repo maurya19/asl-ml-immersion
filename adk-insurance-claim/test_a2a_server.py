@@ -63,7 +63,8 @@ def test_agent_card_describes_claim_agent():
     assert response.status_code == 200
     card = response.json()
     assert card["name"] == "insurance_claim_processor"
-    assert "process_claim" in {skill["name"] for skill in card["skills"]}
+    assert "process_claim" in {skill["id"] for skill in card["skills"]}
+    assert "claims" in card["skills"][0]["tags"]
 
 
 def _free_port() -> int:
