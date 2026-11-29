@@ -221,9 +221,10 @@ print(card["name"], [s["id"] for s in card["skills"]])
 ```
 
 `claim_intake_agent` shows the two protocols working together. It looks up the MCP server
-(`claim_ingestion`) and the A2A claim agent (`claim_processing`) in the registry, calls the MCP tools
-`ingest_claim` and `validate_policy` to structure and pre-check a customer's claim, then sends the
-claim to the claim agent over A2A and reports its decision.
+(`claim_ingestion`) and the A2A claim agent (`claim_processing`) in the registry. From the MCP server
+it takes the tools `ingest_claim` and `validate_policy`, its instructions (the `claim_intake` MCP
+prompt) and the `coverage_rules` MCP resource. It then sends the claim to the claim agent over A2A
+(`submit_claim_for_processing`) and reports the outcome, including a claim that waits for an adjuster.
 
 ```bash
 python -m insurance_agent.mcp_server      # terminal 1: MCP tools (port 4200)
@@ -233,13 +234,52 @@ adk web                                   # terminal 3: pick claim_intake_agent
 
 Both agents call Gemini, so both need the Google credentials from `insurance_agent/.env`.
 
+### Long-Running Claims (A2A task states, streaming, polling, push)
+
+A claim the fraud check cannot decide (risk score between 0.4 and 0.7) needs a person. The claim
+agent raises a long-running tool call, `request_adjuster_review`, so the A2A task pauses in the
+`input-required` state instead of returning a decision. The adjuster's decision is sent as a
+follow-up message on the same task, which resumes it. The server
+(`insurance_agent/a2a_app.py`) builds the A2A app by hand around ADK's `A2aAgentExecutor`, because
+ADK's `to_a2a` never sends push notifications. The task store is in memory: tasks are lost on restart.
+
+The client helpers in `insurance_agent/a2a_client.py` cover each way of following a claim:
+
+```python
+import asyncio
+from insurance_agent.a2a_client import (
+    stream_claim, start_claim, wait_for_claim, get_claim_status, reply_to_claim)
+
+# Streaming: SUBMITTED -> WORKING (progress) -> COMPLETED, or INPUT_REQUIRED if flagged
+async for update in stream_claim(claim):
+    print(update.state, update.text)
+
+# Polling: returns at once; check later
+started = await start_claim(claim)
+final = await wait_for_claim(started.task_id)        # or get_claim_status(task_id)
+
+# Push: the server POSTs every update to your webhook (token echoed in X-A2A-Notification-Token)
+await start_claim(claim, webhook_url="https://example.com/hook", webhook_token="secret")
+
+# A paused claim: send the adjuster's decision to resume the same task
+if final.needs_input:
+    done = await reply_to_claim(final.task_id, final.context_id, "Adjuster approved the claim.")
+```
+
+### MCP Resources and Prompts
+
+Besides the four tools, the MCP server offers a resource, `claims://coverage-rules` (policy format,
+covered types, payout limits, deductible, when a claim goes to an adjuster), and a prompt,
+`claim_intake`, which is the intake agent's instructions. The coverage rules mirror the rules in the
+claim steps; change both together. ADK attaches a loaded resource to the next LLM request only.
+
 ### Running the Tests
 
 Run these from the `adk-insurance-claim` directory with the virtual environment active
 (`pip install -r requirements.txt` first). No server needs to be running.
 
 ```bash
-# MCP server tests: tools, step chaining, and an end-to-end check that the
+# MCP server tests: tools, resource, prompt, step chaining, and an end-to-end check that the
 # workflow gives the same result through MCP as in-process
 python -m pytest test_mcp_server.py -v
 
@@ -250,6 +290,10 @@ python -m pytest test_a2a_server.py -v
 # Registry lookup, live agent-card discovery, and the intake agent calling an MCP
 # server and an A2A agent together (scripted LLM, no Google credentials needed)
 python -m pytest test_discovery_collaboration.py -v
+
+# Long-running claims over A2A: streaming, polling, push to a webhook, and an
+# input-required claim resumed by an adjuster's reply (stand-in agent, no credentials)
+python -m pytest test_long_running.py -v
 
 # Fraud detection scripts (print their results; exit code 0 means they ran)
 python test_fraud_detection.py

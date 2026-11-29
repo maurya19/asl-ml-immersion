@@ -12,7 +12,9 @@ send claims to ``http://localhost:8001``. Configure with:
   (default ``localhost``; set it to the public host when deploying).
 - ``A2A_PORT``: port (default 8001).
 
-The agent is the same root agent ``adk web`` uses. Its ``process_claim``
+The server supports streaming, polling and push notifications, and a claim
+that needs an adjuster pauses its task (``input-required``); see
+``a2a_app.py``. The agent is the same root agent ``adk web`` uses. Its ``process_claim``
 tool runs the claim workflow, through the MCP server when
 ``INSURANCE_MCP_URL`` is set. The root agent calls Gemini, so the server
 needs the Google credentials from ``.env`` (see ``.env.example``).
@@ -29,12 +31,12 @@ from a2a.types import (
     AgentInterface,
     AgentSkill,
 )
-from google.adk.a2a.utils.agent_to_a2a import to_a2a
 
 # ``adk web`` loads insurance_agent/.env itself; do the same when running
 # this module directly. Load it before the agent is imported.
 load_dotenv(Path(__file__).with_name(".env"))
 
+from .a2a_app import build_a2a_app  # noqa: E402  pylint: disable=wrong-import-position
 from .agent import root_agent  # noqa: E402  pylint: disable=wrong-import-position
 
 A2A_HOST = os.environ.get("A2A_HOST", "localhost")
@@ -65,7 +67,7 @@ def build_agent_card(host: str = A2A_HOST, port: int = A2A_PORT) -> AgentCard:
             )
         ],
         capabilities=AgentCapabilities(
-            streaming=False, push_notifications=False
+            streaming=True, push_notifications=True
         ),
         default_input_modes=["text/plain"],
         default_output_modes=["text/plain"],
@@ -76,8 +78,12 @@ def build_agent_card(host: str = A2A_HOST, port: int = A2A_PORT) -> AgentCard:
                 description=(
                     "Send a claim as JSON (policy_number, claim_type, "
                     "claim_amount, incident_date, incident_details, "
-                    "supporting_documents). Returns a JSON decision with "
-                    "status, claim_id, steps and approved_amount."
+                    "supporting_documents). Returns a decision with status, "
+                    "claim_id and approved_amount. A claim the fraud check "
+                    "flags pauses the task in the input-required state until "
+                    "an adjuster's decision is sent as a follow-up message "
+                    "on the same task. Supports streaming, polling and push "
+                    "notifications."
                 ),
                 tags=["insurance", "claims", "fraud-check", "payout"],
                 examples=[
@@ -90,9 +96,7 @@ def build_agent_card(host: str = A2A_HOST, port: int = A2A_PORT) -> AgentCard:
     )
 
 
-a2a_app = to_a2a(
-    root_agent, host=A2A_HOST, port=A2A_PORT, agent_card=build_agent_card()
-)
+a2a_app = build_a2a_app(root_agent, build_agent_card())
 
 if __name__ == "__main__":
     uvicorn.run(a2a_app, host=A2A_HOST, port=A2A_PORT)

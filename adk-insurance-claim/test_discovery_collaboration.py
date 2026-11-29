@@ -12,7 +12,7 @@ served over HTTP.
 
 import asyncio
 import json
-from typing import AsyncGenerator
+from typing import AsyncGenerator, List
 
 import pytest
 from google.adk.models.base_llm import BaseLlm
@@ -114,22 +114,40 @@ def test_discover_agent_card_fails_when_agent_is_down(
 # --- collaboration --------------------------------------------------------
 
 
+# Every request the scripted LLM received, so tests can inspect what the
+# agent sent it (instruction, loaded MCP resources).
+REQUESTS: List[LlmRequest] = []
+
+
 class ScriptedLlm(BaseLlm):
-    """Plays the intake agent's LLM: ingest, hand off over A2A, then report."""
+    """Plays the intake agent's LLM: ingest, load the coverage rules, hand the
+    claim to the A2A agent, then report."""
 
     async def generate_content_async(
         self, llm_request: LlmRequest, stream: bool = False
     ) -> AsyncGenerator[LlmResponse, None]:
-        last = llm_request.contents[-1].parts[0]
-        reply = last.function_response
+        REQUESTS.append(llm_request)
+        # The newest tool response anywhere in the history: after
+        # load_mcp_resource, ADK appends the resource text after it.
+        replies = [
+            part.function_response
+            for content in llm_request.contents
+            for part in content.parts or []
+            if part.function_response
+        ]
+        reply = replies[-1] if replies else None
         if reply is None:
             part = types.Part.from_function_call(
                 name="ingest_claim", args={"claim_data": CLAIM}
             )
         elif reply.name == "ingest_claim":
             part = types.Part.from_function_call(
-                name="remote_claim_processor",
-                args={"request": json.dumps(CLAIM)},
+                name="load_mcp_resource",
+                args={"resource_names": ["coverage_rules"]},
+            )
+        elif reply.name == "load_mcp_resource":
+            part = types.Part.from_function_call(
+                name="submit_claim_for_processing", args={"claim": CLAIM}
             )
         else:
             decision = json.dumps(reply.response)
@@ -138,6 +156,7 @@ class ScriptedLlm(BaseLlm):
 
 
 def test_intake_agent_uses_mcp_tools_and_a2a_agent(live_registry):
+    REQUESTS.clear()
     agent = build_intake_agent(model=ScriptedLlm(model="scripted"))
 
     async def go():
@@ -158,7 +177,11 @@ def test_intake_agent_uses_mcp_tools_and_a2a_agent(live_registry):
         return calls, reply
 
     calls, reply = run(go())
-    assert calls == ["ingest_claim", "remote_claim_processor"]
+    assert calls == [
+        "ingest_claim",
+        "load_mcp_resource",
+        "submit_claim_for_processing",
+    ]
     # The decision came back through A2A from the claim agent.
     assert "A2A-TEST-1" in reply and "approved" in reply
 
@@ -171,3 +194,29 @@ def test_intake_agent_cannot_be_built_without_a_claim_agent(
     monkeypatch.setenv(registry.REGISTRY_ENV, str(path))
     with pytest.raises(LookupError):
         build_intake_agent(model=ScriptedLlm(model="scripted"))
+
+
+def test_intake_agent_gets_instructions_and_rules_from_mcp(live_registry):
+    """The MCP prompt is the agent's instruction; the MCP resource is loaded."""
+    REQUESTS.clear()
+    test_intake_agent_uses_mcp_tools_and_a2a_agent(live_registry)
+    first = REQUESTS[0]
+    # Instruction came from the server's `claim_intake` prompt.
+    assert "intake agent for an insurance company" in str(
+        first.config.system_instruction
+    )
+    # ADK puts a loaded resource in the next LLM request only: the request
+    # right after load_mcp_resource carries the coverage rules.
+    with_rules = [r for r in REQUESTS if "Resource coverage_rules is:" in str(r.contents)]
+    assert len(with_rules) == 1
+    assert "A policy number must start with" in str(with_rules[0].contents)
+
+
+def test_new_claim_id_is_unique_and_well_formed():
+    import re
+
+    from claim_intake_agent.agent import new_claim_id
+
+    ids = {new_claim_id() for _ in range(50)}
+    assert len(ids) == 50
+    assert all(re.fullmatch(r"CLAIM-[0-9A-F]{8}", i) for i in ids)

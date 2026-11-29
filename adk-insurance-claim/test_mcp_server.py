@@ -144,3 +144,19 @@ def test_workflow_same_via_mcp_and_in_process(claim, server_url, monkeypatch):
     assert via_mcp["status"] == local["status"]
     assert via_mcp["steps"] == local["steps"]
     assert via_mcp.get("approved_amount") == local.get("approved_amount")
+
+
+def test_server_offers_coverage_rules_resource():
+    resources = run(mcp.list_resources())
+    assert [r.name for r in resources] == ["coverage_rules"]
+    contents = list(run(mcp.read_resource("claims://coverage-rules")))
+    text = contents[0].content
+    assert "POL-" in text and "$500" in text and "adjuster" in text
+
+
+def test_server_offers_claim_intake_prompt():
+    prompts = run(mcp.list_prompts())
+    assert [p.name for p in prompts] == ["claim_intake"]
+    result = run(mcp.get_prompt("claim_intake"))
+    text = result.messages[0].content.text
+    assert "submit_claim_for_processing" in text and "coverage_rules" in text

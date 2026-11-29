@@ -41,7 +41,7 @@ from google.adk.agents import ParallelAgent, SequentialAgent
 from google.adk.agents.invocation_context import InvocationContext
 from google.adk.events import Event, EventActions
 from google.adk.runners import InMemoryRunner
-from google.adk.tools import FunctionTool
+from google.adk.tools import FunctionTool, LongRunningFunctionTool
 from google.genai import types
 from pydantic import Field
 
@@ -201,7 +201,14 @@ ROOT_INSTRUCTION = (
     "with the provided data\n"
     "2. NEVER ask for confirmation - process all claims automatically\n"
     "3. The system will handle validation and fraud detection\n"
-    "4. ALWAYS respond with the final claim processing result\n\n"
+    "4. ALWAYS respond with the final claim processing result, except as "
+    "rule 5 says\n"
+    "5. If process_claim returns status \"requires_review\", call "
+    "request_adjuster_review with the claim_id and the reason, then tell the "
+    "caller the claim is waiting for a claims adjuster. Do not state a final "
+    "decision yet\n"
+    "6. If a later message gives an adjuster's decision (approve or reject) "
+    "for that claim, reply with the final decision and the claim_id\n\n"
     "Example usage:\n"
     "User: {claim data}\n"
     "You: [Call process_claim with the data]\n"
@@ -255,13 +262,38 @@ class InsuranceClaimProcessor:
             """
             return await self._process_claim_impl(claim_data)
 
+        def request_adjuster_review(claim_id: str, reason: str) -> dict:
+            """
+            Ask a claims adjuster to review a claim the workflow could not decide.
+
+            Long-running: it returns at once with a ticket while the claim waits
+            for a person. Over A2A the task then pauses in the "input-required"
+            state until the adjuster's decision arrives as a follow-up message.
+
+            Args:
+                claim_id: The claim waiting for review.
+                reason: Why the claim needs review (from process_claim).
+
+            Returns:
+                A dictionary with status "pending", the claim_id and a ticket.
+            """
+            return {
+                "status": "pending",
+                "claim_id": claim_id,
+                "ticket": f"REVIEW-{claim_id}",
+                "reason": reason,
+            }
+
         # Root agent that hands every claim to the workflow via the tool
         self.root_agent = Agent(
             name="insurance_claim_processor",
             model="gemini-2.5-flash",
             description="Coordinates the insurance claim processing workflow",
             instruction=ROOT_INSTRUCTION,
-            tools=[FunctionTool(process_claim)],
+            tools=[
+                FunctionTool(process_claim),
+                LongRunningFunctionTool(request_adjuster_review),
+            ],
         )
 
     def _create_parallel_agents(self) -> ParallelAgent:
