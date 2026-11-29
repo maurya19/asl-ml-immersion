@@ -242,7 +242,9 @@ class InsuranceClaimProcessor:
                     - incident_date: Date of the incident (YYYY-MM-DD)
                     - incident_details: Description of the incident
                     - supporting_documents: List of document references
-                    - vehicle: Vehicle details (auto claims)
+                    - claim_id: Claim identifier; pass it through unchanged if given
+                    - vehicle: Vehicle details (auto claims), an object such as
+                      {"make": "Honda", "model": "Civic", "year": 2021}
 
             Returns:
                 A dictionary containing:

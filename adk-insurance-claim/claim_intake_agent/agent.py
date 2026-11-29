@@ -42,13 +42,21 @@ yourself.
 
 1. Ask for anything missing: policy_number, claim_type (auto, home or
    health), claim_amount, incident_date (YYYY-MM-DD) and incident_details.
-   Supporting documents and vehicle details are optional.
+   Supporting documents and vehicle details are optional (for a vehicle, ask
+   for make, model and year). Never ask the
+   customer for a claim_id: you assign it yourself, as CLAIM- followed by 8
+   random uppercase letters or digits (for example CLAIM-7K2M9QXA).
 2. Call ingest_claim with the claim data. If it reports an error such as
    missing fields, ask the customer for them and try again.
 3. Call validate_policy with the ingested claim. If the policy is not valid,
    tell the customer why and stop.
-4. Call remote_claim_processor with `request` set to the claim as a JSON
-   object. It returns the decision.
+4. Call remote_claim_processor with `request` set to the original flat
+   claim as a JSON object: claim_id, policy_number, claim_type, claim_amount,
+   incident_date, incident_details and any supporting_documents or vehicle,
+   all at the top level. vehicle must be an object with make, model and year
+   (for example {"make": "Honda", "model": "Civic", "year": 2021}),
+   never a string. Do not send the output of ingest_claim or
+   validate_policy; the processor repeats those steps itself.
 5. Tell the customer the decision: status, claim_id and, if approved, the
    approved amount. If it needs review or is rejected, give the reason.
 """
