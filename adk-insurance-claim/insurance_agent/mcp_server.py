@@ -4,8 +4,10 @@ Run with (from the ``adk-insurance-claim`` directory)::
 
     python -m insurance_agent.mcp_server
 
-The server listens over HTTP/SSE on ``$PORT`` (default 4200); clients connect
-to ``http://localhost:4200/sse``. Every tool returns a
+The server uses the MCP streamable HTTP transport on ``$PORT`` (default
+4200); clients connect to ``http://localhost:4200/mcp``. It runs stateless
+(no per-client session kept on the server), so it can sit behind a load
+balancer or scale to zero. Every tool returns a
 ``ProcessingResult`` dump: ``{"success": bool, "data": {...}, "error": str|None}``.
 """
 
@@ -33,6 +35,7 @@ mcp = FastMCP(
     """,
     host="0.0.0.0",
     port=int(os.environ.get("PORT", 4200)),
+    stateless_http=True,
 )
 
 _data_ingestion = DataIngestionAgent()
@@ -132,4 +135,4 @@ async def estimate_payout(
 
 
 if __name__ == "__main__":
-    mcp.run(transport="sse")
+    mcp.run(transport="streamable-http")

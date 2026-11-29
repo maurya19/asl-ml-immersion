@@ -114,7 +114,7 @@ def server_url():
                 time.sleep(0.3)
         else:
             pytest.fail("MCP server did not start in time")
-        yield f"http://127.0.0.1:{port}/sse"
+        yield f"http://127.0.0.1:{port}/mcp"
     finally:
         proc.terminate()
         try:

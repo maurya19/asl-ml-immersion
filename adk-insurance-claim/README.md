@@ -161,11 +161,11 @@ Each workflow step is also available as an [MCP](https://modelcontextprotocol.io
 `ingest_claim`, `validate_policy`, `check_fraud` and `estimate_payout`.
 
 ```bash
-# Start the server (HTTP/SSE on port 4200, override with PORT)
+# Start the server (streamable HTTP on port 4200, override with PORT)
 python -m insurance_agent.mcp_server
 
 # In another terminal, make the claim workflow call the server's tools
-export INSURANCE_MCP_URL=http://localhost:4200/sse   # PowerShell: $env:INSURANCE_MCP_URL = "http://localhost:4200/sse"
+export INSURANCE_MCP_URL=http://localhost:4200/mcp   # PowerShell: $env:INSURANCE_MCP_URL = "http://localhost:4200/mcp"
 adk web
 ```
 

@@ -1,11 +1,15 @@
-"""Minimal client for calling the insurance MCP server's tools."""
+"""Minimal client for calling the insurance MCP server's tools.
+
+Connects over the MCP streamable HTTP transport; INSURANCE_MCP_URL should
+point at the server's endpoint, e.g. ``http://localhost:4200/mcp``.
+"""
 
 import json
 import os
 from typing import Any, Dict, Optional
 
 from mcp import ClientSession
-from mcp.client.sse import sse_client
+from mcp.client.streamable_http import streamable_http_client
 
 MCP_URL_ENV = "INSURANCE_MCP_URL"
 
@@ -25,7 +29,7 @@ async def call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
     if not url:
         raise RuntimeError(f"{MCP_URL_ENV} is not set")
 
-    async with sse_client(url) as (read, write):
+    async with streamable_http_client(url) as (read, write, _):
         async with ClientSession(read, write) as session:
             await session.initialize()
             result = await session.call_tool(name, arguments)
