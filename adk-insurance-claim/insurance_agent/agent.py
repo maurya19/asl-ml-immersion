@@ -45,7 +45,10 @@ from google.adk.tools import FunctionTool
 from google.genai import types
 from pydantic import Field
 
+from .mcp_client import call_tool, mcp_url
+
 # Relative imports for subagents
+from .subagents.base_agent import ProcessingResult
 from .subagents.data_ingestion import DataIngestionAgent
 from .subagents.fraud_check import FraudCheckAgent
 from .subagents.payout_estimator import PayoutEstimatorAgent
@@ -68,13 +71,34 @@ class _WorkflowStep(AdkBaseAgent):
 
     processor: Any = Field(default=None, exclude=True)
 
+    async def _call(
+        self,
+        tool_name: str,
+        tool_args: Dict[str, Any],
+        local_agent: Any,
+        local_input: Dict[str, Any],
+    ) -> ProcessingResult:
+        """Run a step through the MCP server, or in-process if none is set.
+
+        When INSURANCE_MCP_URL is set the step calls the MCP tool
+        ``tool_name`` with ``tool_args``; otherwise it calls
+        ``local_agent.process(local_input)`` directly.
+        """
+        if mcp_url():
+            return ProcessingResult(**await call_tool(tool_name, tool_args))
+        return await local_agent.process(local_input)
+
 
 class IngestStep(_WorkflowStep):
     async def _run_async_impl(
         self, ctx: InvocationContext
     ) -> AsyncGenerator[Event, None]:
-        result = await self.processor.data_ingestion_agent.process(
-            ctx.session.state["claim_data"]
+        claim_data = ctx.session.state["claim_data"]
+        result = await self._call(
+            "ingest_claim",
+            {"claim_data": claim_data},
+            self.processor.data_ingestion_agent,
+            claim_data,
         )
         if not result.success:
             raise ValueError(f"Data ingestion failed: {result.error}")
@@ -87,9 +111,13 @@ class PolicyValidationStep(_WorkflowStep):
     async def _run_async_impl(
         self, ctx: InvocationContext
     ) -> AsyncGenerator[Event, None]:
+        ingested_claim = ctx.session.state["ingested_claim"]
         # PolicyValidationAgent expects {"ingested_claim": {...}}
-        result = await self.processor.policy_validation_agent.process(
-            {"ingested_claim": ctx.session.state["ingested_claim"]}
+        result = await self._call(
+            "validate_policy",
+            {"ingested_claim": ingested_claim},
+            self.processor.policy_validation_agent,
+            {"ingested_claim": ingested_claim},
         )
         yield _state_event(
             self.name,
@@ -105,12 +133,16 @@ class FraudCheckStep(_WorkflowStep):
     ) -> AsyncGenerator[Event, None]:
         state = ctx.session.state
         claim_data = state["claim_data"]
-        result = await self.processor.fraud_check_agent.process(
+        ingested_claim = state["ingested_claim"]
+        result = await self._call(
+            "check_fraud",
+            {"ingested_claim": ingested_claim, "claim_data": claim_data},
+            self.processor.fraud_check_agent,
             {
-                "ingested_claim": state["ingested_claim"],
+                "ingested_claim": ingested_claim,
                 "claim_data": claim_data,
                 "vehicle": claim_data.get("vehicle", {}),
-            }
+            },
         )
         yield _state_event(
             self.name, fraud_analysis=result.data.get("fraud_analysis", {})
@@ -133,8 +165,16 @@ class PayoutStep(_WorkflowStep):
                 "fraud_analysis",
             )
         }
-        result = await self.processor.payout_estimator_agent.process(
-            payout_input
+        result = await self._call(
+            "estimate_payout",
+            {
+                "claim_data": payout_input["claim_data"],
+                "ingested_claim": payout_input["ingested_claim"],
+                "policy_validation": payout_input["policy_validation"] or {},
+                "fraud_analysis": payout_input["fraud_analysis"] or {},
+            },
+            self.processor.payout_estimator_agent,
+            payout_input,
         )
         if result.success:
             yield _state_event(
