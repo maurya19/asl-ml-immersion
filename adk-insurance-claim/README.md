@@ -170,6 +170,12 @@ adk web
 ```
 
 If `INSURANCE_MCP_URL` is unset, the workflow runs the same steps in-process.
+
+The server also speaks MCP over STDIO, for a client that launches it as a child process:
+`python -m insurance_agent.mcp_server --transport stdio` (or `MCP_TRANSPORT=stdio`). The
+registry entry carries that command, and setting `INSURANCE_MCP_TRANSPORT=stdio` makes
+`claim_intake_agent` launch the server itself, so only the A2A server needs starting. The
+claim workflow's own MCP client (`INSURANCE_MCP_URL`) stays on HTTP.
 Any other MCP client can connect to the same URL. The server has no
 authentication, so add it before exposing the server beyond localhost.
 
@@ -279,7 +285,7 @@ Run these from the `adk-insurance-claim` directory with the virtual environment 
 (`pip install -r requirements.txt` first). No server needs to be running.
 
 ```bash
-# MCP server tests: tools, resource, prompt, step chaining, and an end-to-end check that the
+# MCP server tests: tools, resource, prompt, STDIO transport, step chaining, and an end-to-end check that the
 # workflow gives the same result through MCP as in-process
 python -m pytest test_mcp_server.py -v
 

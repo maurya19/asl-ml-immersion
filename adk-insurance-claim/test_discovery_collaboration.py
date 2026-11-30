@@ -50,6 +50,15 @@ def live_registry(tmp_path, monkeypatch, server_url, stand_in_server):  # noqa: 
                         "name": "claim_steps",
                         "url": server_url,
                         "capabilities": ["claim_ingestion"],
+                        "stdio": {
+                            "command": "python",
+                            "args": [
+                                "-m",
+                                "insurance_agent.mcp_server",
+                                "--transport",
+                                "stdio",
+                            ],
+                        },
                     }
                 ],
             }
@@ -220,3 +229,32 @@ def test_new_claim_id_is_unique_and_well_formed():
     ids = {new_claim_id() for _ in range(50)}
     assert len(ids) == 50
     assert all(re.fullmatch(r"CLAIM-[0-9A-F]{8}", i) for i in ids)
+
+
+def test_intake_agent_over_stdio_mcp(live_registry, monkeypatch):
+    """Same collaboration, but the agent launches the MCP server itself."""
+    monkeypatch.setenv(registry.MCP_TRANSPORT_ENV, "stdio")
+    params = registry.mcp_connection_params("claim_ingestion")
+    assert params.server_params.args[-2:] == ["--transport", "stdio"]
+    test_intake_agent_uses_mcp_tools_and_a2a_agent(live_registry)
+
+
+def test_stdio_needs_a_stdio_block(tmp_path, monkeypatch):
+    path = tmp_path / "registry.json"
+    path.write_text(
+        json.dumps(
+            {
+                "mcp_servers": [
+                    {
+                        "name": "http_only",
+                        "url": "http://localhost:1/mcp",
+                        "capabilities": ["claim_ingestion"],
+                    }
+                ]
+            }
+        )
+    )
+    monkeypatch.setenv(registry.REGISTRY_ENV, str(path))
+    monkeypatch.setenv(registry.MCP_TRANSPORT_ENV, "stdio")
+    with pytest.raises(LookupError):
+        registry.mcp_connection_params("claim_ingestion")

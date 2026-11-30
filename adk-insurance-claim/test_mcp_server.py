@@ -160,3 +160,36 @@ def test_server_offers_claim_intake_prompt():
     result = run(mcp.get_prompt("claim_intake"))
     text = result.messages[0].content.text
     assert "submit_claim_for_processing" in text and "coverage_rules" in text
+
+
+def test_server_speaks_mcp_over_stdio():
+    """Launched with --transport stdio, the server serves the same MCP API."""
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    params = StdioServerParameters(
+        command=sys.executable,
+        args=["-m", "insurance_agent.mcp_server", "--transport", "stdio"],
+        cwd=os.path.dirname(os.path.abspath(__file__)),
+    )
+
+    async def go():
+        async with stdio_client(params) as (read, write):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                tools = await session.list_tools()
+                resources = await session.list_resources()
+                prompts = await session.list_prompts()
+                ingested = await session.call_tool(
+                    "ingest_claim", {"claim_data": CLAIM}
+                )
+        return tools, resources, prompts, ingested
+
+    tools, resources, prompts, ingested = run(go())
+    assert {t.name for t in tools.tools} == {
+        "ingest_claim", "validate_policy", "check_fraud", "estimate_payout"
+    }
+    assert [str(r.uri) for r in resources.resources] == ["claims://coverage-rules"]
+    assert [p.name for p in prompts.prompts] == ["claim_intake"]
+    assert not ingested.isError
+    assert CLAIM["claim_id"] in str(ingested.structuredContent or ingested.content)

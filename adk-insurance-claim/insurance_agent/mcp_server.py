@@ -4,13 +4,18 @@ Run with (from the ``adk-insurance-claim`` directory)::
 
     python -m insurance_agent.mcp_server
 
-The server uses the MCP streamable HTTP transport on ``$PORT`` (default
-4200); clients connect to ``http://localhost:4200/mcp``. It runs stateless
+By default the server uses the MCP streamable HTTP transport on ``$PORT``
+(default 4200); clients connect to ``http://localhost:4200/mcp``. Pass
+``--transport stdio`` (or set ``MCP_TRANSPORT=stdio``) to speak MCP over
+standard input and output instead, for a client that launches the server as
+a child process; nothing else may write to stdout then, and logs go to
+stderr. Over HTTP the server runs stateless
 (no per-client session kept on the server), so it can sit behind a load
 balancer or scale to zero. Every tool returns a
 ``ProcessingResult`` dump: ``{"success": bool, "data": {...}, "error": str|None}``.
 """
 
+import argparse
 import os
 from typing import Any, Dict
 
@@ -197,5 +202,16 @@ yourself. The coverage rules are available as the load_mcp_resource resource
 """
 
 
+def main(argv=None) -> None:
+    parser = argparse.ArgumentParser(description="Insurance claim MCP server")
+    parser.add_argument(
+        "--transport",
+        choices=["streamable-http", "stdio"],
+        default=os.environ.get("MCP_TRANSPORT", "streamable-http"),
+        help="MCP transport (default: streamable-http, or $MCP_TRANSPORT)",
+    )
+    mcp.run(transport=parser.parse_args(argv).transport)
+
+
 if __name__ == "__main__":
-    mcp.run(transport="streamable-http")
+    main()

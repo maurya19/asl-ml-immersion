@@ -15,7 +15,9 @@ collaborators in the registry (``insurance_agent/registry.json``):
   decides; the agent tells the customer and can check the task later.
 
 Start the MCP server (``python -m insurance_agent.mcp_server``) and the A2A
-server (``python -m insurance_agent.a2a_server``) first.
+server (``python -m insurance_agent.a2a_server``) first. Or set
+``INSURANCE_MCP_TRANSPORT=stdio`` and the agent launches the MCP server
+itself as a child process, so only the A2A server needs starting.
 """
 
 import uuid
@@ -26,7 +28,7 @@ from dotenv import load_dotenv
 from google.adk.agents import Agent
 from google.adk.agents.mcp_instruction_provider import McpInstructionProvider
 from google.adk.models.base_llm import BaseLlm
-from google.adk.tools.mcp_tool import McpToolset, StreamableHTTPConnectionParams
+from google.adk.tools.mcp_tool import McpToolset
 
 # Share the Vertex AI / Gemini settings of the claim processor.
 load_dotenv(Path(__file__).parent.parent / "insurance_agent" / ".env")
@@ -38,7 +40,7 @@ from insurance_agent.a2a_client import (  # noqa: E402  pylint: disable=wrong-im
 )
 from insurance_agent.registry import (  # noqa: E402  pylint: disable=wrong-import-position
     AGENTS,
-    MCP_SERVERS,
+    mcp_connection_params,
     resolve_url,
 )
 
@@ -118,9 +120,8 @@ def build_intake_agent(model: Union[str, BaseLlm] = "gemini-2.5-flash") -> Agent
         LookupError: If the registry has no MCP server or A2A agent with the
             needed capability.
     """
-    mcp_url = resolve_url(MCP_SERVERS, "claim_ingestion")
+    mcp_connection = mcp_connection_params("claim_ingestion")
     a2a_url = resolve_url(AGENTS, "claim_processing")
-    mcp_connection = StreamableHTTPConnectionParams(url=mcp_url)
     return Agent(
         name="claim_intake_agent",
         model=model,

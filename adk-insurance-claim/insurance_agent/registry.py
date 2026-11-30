@@ -9,6 +9,11 @@ and an ``mcp_servers`` list. Each entry has a ``url``, a list of
 overrides the ``url`` (so a deployment can point at the real hosts without
 editing the file).
 
+An MCP server entry may also have a ``stdio`` block (``command`` and ``args``)
+for clients that launch the server as a child process instead of calling a
+URL. ``mcp_connection_params`` picks between the two: HTTP by default, STDIO
+when ``INSURANCE_MCP_TRANSPORT=stdio``.
+
 ``discover_agent_card`` goes one step further than the lookup: it fetches
 the live A2A agent card from the registered URL, so the caller sees what
 the agent says about itself, and fails if the agent is not reachable.
@@ -16,13 +21,23 @@ the agent says about itself, and fails if the agent is not reachable.
 
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Any, Dict, List
 
 import httpx
 from google.adk.agents.remote_a2a_agent import AGENT_CARD_WELL_KNOWN_PATH
+from google.adk.tools.mcp_tool import (
+    StdioConnectionParams,
+    StreamableHTTPConnectionParams,
+)
+from mcp import StdioServerParameters
 
 REGISTRY_ENV = "INSURANCE_REGISTRY"
+MCP_TRANSPORT_ENV = "INSURANCE_MCP_TRANSPORT"
+# STDIO servers are launched from the project directory so that
+# ``python -m insurance_agent...`` finds the package.
+PROJECT_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_REGISTRY = Path(__file__).with_name("registry.json")
 
 AGENTS = "agents"
@@ -63,6 +78,37 @@ def resolve_url(kind: str, capability: str) -> str:
     if not entries:
         raise LookupError(f"No {kind} entry offers capability {capability!r}")
     return entries[0]["url"].rstrip("/") if kind == AGENTS else entries[0]["url"]
+
+
+def mcp_connection_params(capability: str):
+    """How to connect to the MCP server that offers ``capability``.
+
+    Returns ADK connection params: ``StreamableHTTPConnectionParams`` for the
+    entry's URL, or, when ``INSURANCE_MCP_TRANSPORT=stdio``,
+    ``StdioConnectionParams`` that launch the entry's ``stdio`` command. A
+    command of ``python`` runs with the current interpreter, so the child
+    uses the same virtual environment.
+
+    Raises:
+        LookupError: If no server offers the capability, or STDIO is asked for
+            and the entry has no ``stdio`` block.
+    """
+    entries = find(MCP_SERVERS, capability)
+    if not entries:
+        raise LookupError(f"No {MCP_SERVERS} entry offers capability {capability!r}")
+    entry = entries[0]
+    if os.environ.get(MCP_TRANSPORT_ENV, "http").lower() != "stdio":
+        return StreamableHTTPConnectionParams(url=entry["url"])
+    stdio = entry.get("stdio")
+    if not stdio:
+        raise LookupError(f"MCP server {entry['name']!r} has no stdio command")
+    command = sys.executable if stdio["command"] == "python" else stdio["command"]
+    return StdioConnectionParams(
+        server_params=StdioServerParameters(
+            command=command, args=stdio.get("args", []), cwd=PROJECT_DIR
+        ),
+        timeout=60,
+    )
 
 
 async def discover_agent_card(capability: str) -> Dict[str, Any]:

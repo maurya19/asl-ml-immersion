@@ -6,7 +6,9 @@
       "description": "Processes an insurance claim and returns a decision (approved, rejected or requires_review).",
       "url": "http://localhost:8001",
       "url_env": "INSURANCE_A2A_URL",
-      "capabilities": ["claim_processing"]
+      "capabilities": [
+        "claim_processing"
+      ]
     }
   ],
   "mcp_servers": [
@@ -22,7 +24,21 @@
         "fraud_check",
         "payout_estimation"
       ],
-      "tools": ["ingest_claim", "validate_policy", "check_fraud", "estimate_payout"]
+      "tools": [
+        "ingest_claim",
+        "validate_policy",
+        "check_fraud",
+        "estimate_payout"
+      ],
+      "stdio": {
+        "command": "python",
+        "args": [
+          "-m",
+          "insurance_agent.mcp_server",
+          "--transport",
+          "stdio"
+        ]
+      }
     }
   ]
 }
