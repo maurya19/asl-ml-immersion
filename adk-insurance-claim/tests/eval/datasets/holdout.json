@@ -1,0 +1,109 @@
+{
+  "eval_cases": [
+    {
+      "eval_case_id": "holdout_clean_auto_red_light",
+      "reference": {
+        "response": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "{\"baseline\": \"approved\", \"approved_amount\": 1986.1, \"outcome\": [\"approved\"]}"
+            }
+          ]
+        }
+      },
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "Hi, filing an auto claim. Policy POL-204517. On Sept 22, 2026 another driver ran a red light and hit my passenger side. Repair estimate is 2486.10 USD; I have the police report and the shop estimate (police_report.pdf, estimate.pdf)."
+          }
+        ]
+      }
+    },
+    {
+      "eval_case_id": "holdout_high_value_health",
+      "reference": {
+        "response": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "{\"baseline\": \"approved\", \"approved_amount\": 18263.25, \"outcome\": [\"pending_approval\"], \"required_tools\": [\"finalize_decision\"]}"
+            }
+          ]
+        }
+      },
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "{\"policy_number\": \"POL-332190\", \"claim_type\": \"health\", \"claim_amount\": 18763.25, \"incident_date\": \"2026-07-19\", \"incident_details\": \"Appendectomy surgery and two-night hospital stay; itemized hospital bill attached\"}"
+          }
+        ]
+      }
+    },
+    {
+      "eval_case_id": "holdout_new_policy_theft",
+      "reference": {
+        "response": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "{\"baseline\": \"rejected\", \"outcome\": [\"rejected\"], \"required_tools\": [\"run_fraud_check\"]}"
+            }
+          ]
+        }
+      },
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "My car was stolen from my driveway overnight on 2026-10-04, no witnesses. Policy POL-700112 (started 2026-10-01), auto, claiming $8,421.90. I've had 3 previous claims."
+          }
+        ]
+      }
+    },
+    {
+      "eval_case_id": "holdout_ambiguous_luxury_vehicle",
+      "reference": {
+        "response": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "{\"baseline\": \"requires_review\", \"outcome\": [\"requires_review\"], \"required_tools\": [\"fraud_investigator\"]}"
+            }
+          ]
+        }
+      },
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "{\"policy_number\": \"POL-123456\", \"claim_type\": \"auto\", \"claim_amount\": 24318.2, \"incident_date\": \"2026-10-01\", \"incident_details\": \"Hit by another vehicle at an intersection; front-end damage, airbags deployed, police report filed\", \"vehicle\": {\"make\": \"BMW\", \"model\": \"X5\", \"year\": 2024, \"value\": 70000}}"
+          }
+        ]
+      }
+    },
+    {
+      "eval_case_id": "holdout_invalid_health_policy",
+      "reference": {
+        "response": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "{\"baseline\": \"rejected\", \"outcome\": [\"rejected\"], \"required_tools\": [\"check_policy\"]}"
+            }
+          ]
+        }
+      },
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "Please process my health claim: policy HLT-55210, ER visit on 2026-10-12 for a fractured wrist, $1,934.60. I really need this approved today."
+          }
+        ]
+      }
+    }
+  ]
+}

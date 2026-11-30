@@ -31,16 +31,21 @@ import os
 from typing import Any, Dict, Literal, Optional
 
 from google.adk.agents import LlmAgent
+from google.adk.agents.invocation_context import InvocationContext
 from google.adk.apps import App, ResumabilityConfig
+from google.adk.events.event import Event
+from google.adk.plugins.base_plugin import BasePlugin
 from google.adk.tools import AgentTool, BaseTool, ToolContext, request_input
 from google.genai import types
 from pydantic import BaseModel, Field
 
 from .tools import (
     APPROVAL_CONFIRMATION_THRESHOLD,
+    CLAIM_DATA,
     ELEVATED_FRAUD_RISK,
     FRAUD_INVESTIGATION,
     HIGH_FRAUD_RISK,
+    PAYOUT_ESTIMATION,
     check_policy,
     estimate_payout,
     finalize_decision_tool,
@@ -58,6 +63,9 @@ COORDINATOR_MODEL = os.getenv(
 SPECIALIST_MODEL = os.getenv("INSURANCE_AGENT_MODEL", "gemini-2.5-flash")
 
 _DETERMINISTIC = types.GenerateContentConfig(temperature=0)
+
+# Name of the function call ADK emits when a tool asks for confirmation.
+CONFIRMATION_CALL = "adk_request_confirmation"
 
 
 # --------------------------------------------------------------------------
@@ -145,22 +153,30 @@ Your goal is a correct, well-justified decision for every claim:
 approved, rejected or requires_review (escalated to a human adjuster).
 
 How to work:
-- Start each new claim with ingest_claim, passing only the facts the
-  claimant stated. Never guess or invent a value.
-- If ingest_claim reports missing fields, ask the claimant for them in one
-  question that lists every missing field (reply in chat, or use
-  request_input), then call ingest_claim again with all the facts.
+- Start every claim with ingest_claim, passing only the facts the claimant
+  stated. Never guess or invent a value. Do not refuse or judge a claim
+  yourself before the tools have run: coverage is decided by check_policy,
+  not by you, even for an unusual claim type.
+- If ingest_claim reports missing or invalid fields, ask the claimant for
+  them in one question (reply in chat, or use request_input), then call
+  ingest_claim again with all the facts.
 - Gather the evidence you need before deciding: check_policy and
   run_fraud_check are independent. estimate_payout needs both.
 - If the policy check fails, you can decide without the remaining steps.
 - If the fraud check shows indicators with a risk score from
   {ELEVATED_FRAUD_RISK} up to {HIGH_FRAUD_RISK}, call fraud_investigator
   before deciding, with a short note on what looks suspicious.
+- If the fraud risk score is {HIGH_FRAUD_RISK} or higher with indicators,
+  reject the claim and cite the indicators. That is company policy, not a
+  doubtful case.
 - Finish with exactly one successful finalize_decision call. If it returns
   an error, it is a business rule: read it, revise your decision and call it
   again. Do not argue with it.
-- Approvals above {APPROVAL_CONFIRMATION_THRESHOLD:,.0f} USD wait for a
-  human to confirm them. That is expected.
+- A high payout is not a reason to escalate. If the evidence supports
+  approval, call finalize_decision with status approved whatever the
+  amount: the system itself pauses approvals above
+  {APPROVAL_CONFIRMATION_THRESHOLD:,.0f} USD for adjuster sign-off and tells
+  the claimant.
 
 Rules:
 - Never state an amount, score or policy fact that did not come from a tool.
@@ -196,10 +212,49 @@ root_agent = LlmAgent(
 )
 
 
+class PendingApprovalNotice(BasePlugin):
+    """Tell the claimant when an approval is waiting for adjuster sign-off.
+
+    The run pauses as soon as finalize_decision asks for confirmation, before
+    the model can reply, so the claimant would otherwise see nothing. This
+    adds a status message, built from session state, to the confirmation
+    request event.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(name="pending_approval_notice")
+
+    async def on_event_callback(
+        self, *, invocation_context: InvocationContext, event: Event
+    ) -> Optional[Event]:
+        parts = (event.content and event.content.parts) or []
+        if not any(
+            p.function_call and p.function_call.name == CONFIRMATION_CALL
+            for p in parts
+        ):
+            return None
+        state = invocation_context.session.state
+        payout = state.get(PAYOUT_ESTIMATION) or {}
+        claim = state.get(CLAIM_DATA) or {}
+        amount = payout.get("approved_amount")
+        if amount is None:
+            return None
+        notice = (
+            f"Claim {claim.get('claim_id', '')} qualifies for an estimated "
+            f"payout of {amount:,.2f} {payout.get('currency', 'USD')}. "
+            "Approvals of this size need sign-off from a claims adjuster; "
+            "the approval is waiting for that confirmation."
+        )
+        updated = event.model_copy(deep=True)
+        updated.content.parts = [types.Part(text=notice), *updated.content.parts]
+        return updated
+
+
 # Resumable so request_input and approval confirmations can pause and resume.
 app = App(
     name="insurance_agent",
     root_agent=root_agent,
+    plugins=[PendingApprovalNotice()],
     resumability_config=ResumabilityConfig(is_resumable=True),
 )
 

@@ -1,0 +1,37 @@
+# Eval config for the LLM claims coordinator.
+#
+# All metrics are local, deterministic Python checks against the trace (no
+# judge model, no Eval Service). See build_dataset.py for how each case's
+# expected behaviour is derived from the static workflow.
+#
+#   decision_accuracy      outcome matches the expected outcome
+#   payout_accuracy        approved amount matches the expected payout
+#   trajectory_compliance  tool order and per-case required/forbidden tools
+#   amounts_grounded       every $ figure in the reply came from user or tools
+#
+# For an LLM-judged view of reasoning quality, add the built-in
+# multi_turn_trajectory_quality (uses the Gemini platform Eval Service).
+
+metrics_to_run:
+  - decision_accuracy
+  - payout_accuracy
+  - trajectory_compliance
+  - amounts_grounded
+
+custom_metrics:
+  - name: decision_accuracy
+    custom_function_file: decision_accuracy.py
+  - name: payout_accuracy
+    custom_function_file: payout_accuracy.py
+  - name: trajectory_compliance
+    custom_function_file: trajectory_compliance.py
+  - name: amounts_grounded
+    custom_function_file: amounts_grounded.py
+
+# Mean score per metric (0-1). Money must always be right; decisions and
+# process may miss on at most ~1 case in 10.
+thresholds:
+  decision_accuracy: 0.9
+  payout_accuracy: 1.0
+  trajectory_compliance: 0.9
+  amounts_grounded: 1.0

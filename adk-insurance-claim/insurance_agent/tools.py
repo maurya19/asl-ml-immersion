@@ -101,7 +101,9 @@ async def ingest_claim(
 
     Args:
         policy_number: Policy number, e.g. "POL-123456".
-        claim_type: "auto", "home" or "health".
+        claim_type: The type of claim as the claimant states it, e.g.
+            "auto", "home", "health" or "travel". Pass any type as stated;
+            check_policy decides whether it is covered.
         claim_amount: Amount being claimed, as a positive number.
         incident_date: Date of the incident, YYYY-MM-DD.
         incident_details: The claimant's description of the incident.

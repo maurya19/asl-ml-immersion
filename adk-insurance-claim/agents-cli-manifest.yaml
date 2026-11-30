@@ -1,0 +1,10 @@
+# Minimal agents-cli manifest so `agents-cli eval` can find the agent.
+# This project was not scaffolded with agents-cli; only eval uses this file.
+name: adk-insurance-claim
+agent_directory: insurance_agent
+language: python
+framework: adk
+create_params:
+  deployment_target: none
+  app_name: insurance_agent
+  root_agent_name: claims_adjuster
