@@ -13,7 +13,12 @@ same pieces by hand so every part is visible and push works:
   store in production.
 - ``BasePushNotificationSender``: POSTs task updates to the webhook a client
   registered, so a client need not keep a stream open for long-running work.
+- ``BearerAuthMiddleware``: when ``api_keys`` is given, every request except
+  the agent card needs ``Authorization: Bearer <key>``.
 """
+
+from typing import Iterable
+
 
 import httpx
 from a2a.server.request_handlers import DefaultRequestHandler
@@ -34,10 +39,21 @@ from google.adk.memory import InMemoryMemoryService
 from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
+
+from .auth import BearerAuthMiddleware
+
+AGENT_CARD_PATH = "/.well-known/agent-card.json"
 
 
-def build_a2a_app(agent: BaseAgent, agent_card: AgentCard) -> Starlette:
-    """Serve ``agent`` over A2A with ``agent_card`` as its public card."""
+def build_a2a_app(
+    agent: BaseAgent, agent_card: AgentCard, api_keys: Iterable[str] = ()
+) -> Starlette:
+    """Serve ``agent`` over A2A with ``agent_card`` as its public card.
+
+    With ``api_keys``, only requests carrying one of them as a bearer token
+    are served; the agent card stays public for discovery.
+    """
 
     def create_runner() -> Runner:
         return Runner(
@@ -64,7 +80,15 @@ def build_a2a_app(agent: BaseAgent, agent_card: AgentCard) -> Starlette:
     )
     return Starlette(
         routes=[
-            *create_agent_card_routes(agent_card),
+            *create_agent_card_routes(agent_card, card_url=AGENT_CARD_PATH),
             *create_jsonrpc_routes(handler, "/", enable_v0_3_compat=True),
-        ]
+        ],
+        middleware=[
+            Middleware(
+                BearerAuthMiddleware,
+                keys=list(api_keys),
+                public_paths=[AGENT_CARD_PATH],
+                name="A2A server",
+            )
+        ],
     )

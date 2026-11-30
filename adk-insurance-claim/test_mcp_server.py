@@ -10,6 +10,7 @@ gives the same result through MCP as it does in-process.
 """
 
 import asyncio
+import contextlib
 import os
 import socket
 import subprocess
@@ -92,12 +93,18 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-@pytest.fixture
-def server_url():
+@contextlib.contextmanager
+def run_mcp_server(**extra_env):
+    """Start the MCP server on a free port; yield its URL; stop it after.
+
+    The server never inherits MCP_API_KEYS from the caller's shell: pass it
+    in ``extra_env`` to start a secured server.
+    """
     port = _free_port()
+    env = {k: v for k, v in os.environ.items() if k != "MCP_API_KEYS"}
     proc = subprocess.Popen(
         [sys.executable, "-m", "insurance_agent.mcp_server"],
-        env={**os.environ, "PORT": str(port)},
+        env={**env, "PORT": str(port), **extra_env},
         cwd=os.path.dirname(os.path.abspath(__file__)),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -121,6 +128,12 @@ def server_url():
             proc.wait(timeout=10)
         except subprocess.TimeoutExpired:
             proc.kill()
+
+
+@pytest.fixture
+def server_url():
+    with run_mcp_server() as url:
+        yield url
 
 
 @pytest.mark.parametrize(

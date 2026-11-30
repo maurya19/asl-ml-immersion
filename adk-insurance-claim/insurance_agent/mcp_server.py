@@ -9,7 +9,8 @@ By default the server uses the MCP streamable HTTP transport on ``$PORT``
 ``--transport stdio`` (or set ``MCP_TRANSPORT=stdio``) to speak MCP over
 standard input and output instead, for a client that launches the server as
 a child process; nothing else may write to stdout then, and logs go to
-stderr. Over HTTP the server runs stateless
+stderr. Over HTTP, set ``MCP_API_KEYS`` to require a bearer key (see
+``auth.py``). Over HTTP the server runs stateless
 (no per-client session kept on the server), so it can sit behind a load
 balancer or scale to zero. Every tool returns a
 ``ProcessingResult`` dump: ``{"success": bool, "data": {...}, "error": str|None}``.
@@ -19,7 +20,10 @@ import argparse
 import os
 from typing import Any, Dict
 
+import uvicorn
 from mcp.server.fastmcp import FastMCP
+
+from .auth import MCP_KEYS_ENV, BearerAuthMiddleware, keys_from_env
 
 from .subagents.data_ingestion import DataIngestionAgent
 from .subagents.fraud_check import FraudCheckAgent
@@ -210,7 +214,21 @@ def main(argv=None) -> None:
         default=os.environ.get("MCP_TRANSPORT", "streamable-http"),
         help="MCP transport (default: streamable-http, or $MCP_TRANSPORT)",
     )
-    mcp.run(transport=parser.parse_args(argv).transport)
+    transport = parser.parse_args(argv).transport
+    if transport == "stdio":
+        mcp.run(transport="stdio")
+        return
+    app = BearerAuthMiddleware(
+        mcp.streamable_http_app(),
+        keys_from_env(MCP_KEYS_ENV),
+        name="MCP server",
+    )
+    uvicorn.run(
+        app,
+        host=mcp.settings.host,
+        port=mcp.settings.port,
+        log_level=mcp.settings.log_level.lower(),
+    )
 
 
 if __name__ == "__main__":

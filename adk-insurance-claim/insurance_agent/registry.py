@@ -33,6 +33,8 @@ from google.adk.tools.mcp_tool import (
 )
 from mcp import StdioServerParameters
 
+from .auth import MCP_TOKEN_ENV, bearer_headers
+
 REGISTRY_ENV = "INSURANCE_REGISTRY"
 MCP_TRANSPORT_ENV = "INSURANCE_MCP_TRANSPORT"
 # STDIO servers are launched from the project directory so that
@@ -98,7 +100,9 @@ def mcp_connection_params(capability: str):
         raise LookupError(f"No {MCP_SERVERS} entry offers capability {capability!r}")
     entry = entries[0]
     if os.environ.get(MCP_TRANSPORT_ENV, "http").lower() != "stdio":
-        return StreamableHTTPConnectionParams(url=entry["url"])
+        return StreamableHTTPConnectionParams(
+            url=entry["url"], headers=bearer_headers(MCP_TOKEN_ENV)
+        )
     stdio = entry.get("stdio")
     if not stdio:
         raise LookupError(f"MCP server {entry['name']!r} has no stdio command")

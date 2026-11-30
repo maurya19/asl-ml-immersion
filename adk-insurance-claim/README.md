@@ -279,6 +279,28 @@ covered types, payout limits, deductible, when a claim goes to an adjuster), and
 `claim_intake`, which is the intake agent's instructions. The coverage rules mirror the rules in the
 claim steps; change both together. ADK attaches a loaded resource to the next LLM request only.
 
+### Authentication
+
+Both servers accept a bearer key. Set the keys on the server and the matching token on each client:
+
+| Server | Server env var | Client env var |
+|---|---|---|
+| A2A claim agent | `A2A_API_KEYS` | `INSURANCE_A2A_TOKEN` |
+| MCP server (HTTP) | `MCP_API_KEYS` | `INSURANCE_MCP_TOKEN` |
+
+`*_API_KEYS` takes a comma-separated list, so a key can be rotated by adding the new one before
+removing the old one. Requests without a valid key get `401`. The A2A agent card stays public for
+discovery and declares the bearer requirement. The A2A server calls the MCP server, so give it
+`INSURANCE_MCP_TOKEN` too. With no keys set a server is open and logs a warning. STDIO MCP has no
+key: the client launched the server process itself.
+
+```bash
+MCP_API_KEYS=mcp-key python -m insurance_agent.mcp_server
+A2A_API_KEYS=a2a-key INSURANCE_MCP_URL=http://localhost:4200/mcp INSURANCE_MCP_TOKEN=mcp-key \
+    python -m insurance_agent.a2a_server
+INSURANCE_A2A_TOKEN=a2a-key INSURANCE_MCP_TOKEN=mcp-key adk web
+```
+
 ### Running the Tests
 
 Run these from the `adk-insurance-claim` directory with the virtual environment active
@@ -300,6 +322,10 @@ python -m pytest test_discovery_collaboration.py -v
 # Long-running claims over A2A: streaming, polling, push to a webhook, and an
 # input-required claim resumed by an adjuster's reply (stand-in agent, no credentials)
 python -m pytest test_long_running.py -v
+
+# Authentication: 401 without a key, key rotation, public agent card, and the
+# intake flow against secured A2A and MCP servers (no credentials needed)
+python -m pytest test_auth.py -v
 
 # Fraud detection scripts (print their results; exit code 0 means they ran)
 python test_fraud_detection.py

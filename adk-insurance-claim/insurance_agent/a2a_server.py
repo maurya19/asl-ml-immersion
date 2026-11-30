@@ -11,6 +11,8 @@ send claims to ``http://localhost:8001``. Configure with:
 - ``A2A_HOST``: host the server binds to and advertises in the agent card
   (default ``localhost``; set it to the public host when deploying).
 - ``A2A_PORT``: port (default 8001).
+- ``A2A_API_KEYS``: comma-separated keys; when set, every request but the
+  agent card needs ``Authorization: Bearer <key>`` (see ``auth.py``).
 
 The server supports streaming, polling and push notifications, and a claim
 that needs an adjuster pauses its task (``input-required``); see
@@ -30,6 +32,9 @@ from a2a.types import (
     AgentCard,
     AgentInterface,
     AgentSkill,
+    HTTPAuthSecurityScheme,
+    SecurityRequirement,
+    SecurityScheme,
 )
 
 # ``adk web`` loads insurance_agent/.env itself; do the same when running
@@ -37,6 +42,11 @@ from a2a.types import (
 load_dotenv(Path(__file__).with_name(".env"))
 
 from .a2a_app import build_a2a_app  # noqa: E402  pylint: disable=wrong-import-position
+from .auth import (  # noqa: E402  pylint: disable=wrong-import-position
+    A2A_KEYS_ENV,
+    BEARER_SCHEME_NAME,
+    keys_from_env,
+)
 from .agent import root_agent  # noqa: E402  pylint: disable=wrong-import-position
 
 A2A_HOST = os.environ.get("A2A_HOST", "localhost")
@@ -44,14 +54,17 @@ A2A_PORT = int(os.environ.get("A2A_PORT", 8001))
 
 
 
-def build_agent_card(host: str = A2A_HOST, port: int = A2A_PORT) -> AgentCard:
+def build_agent_card(
+    host: str = A2A_HOST, port: int = A2A_PORT, secured: bool = False
+) -> AgentCard:
     """Agent card other agents discover this agent by.
 
     ADK would generate a card from the agent's tool docstring; this one
     states the skill and its tags and examples, which is what registries
-    and other agents match on.
+    and other agents match on. ``secured`` declares that requests need a
+    bearer key, so a client knows to send one before it calls.
     """
-    return AgentCard(
+    card = AgentCard(
         name=root_agent.name,
         description=(
             "Processes insurance claims: ingests the claim, validates the "
@@ -94,9 +107,25 @@ def build_agent_card(host: str = A2A_HOST, port: int = A2A_PORT) -> AgentCard:
             )
         ],
     )
+    if secured:
+        card.security_schemes[BEARER_SCHEME_NAME].CopyFrom(
+            SecurityScheme(
+                http_auth_security_scheme=HTTPAuthSecurityScheme(
+                    scheme="bearer",
+                    description="API key issued by the claims team",
+                )
+            )
+        )
+        requirement = SecurityRequirement()
+        requirement.schemes[BEARER_SCHEME_NAME].SetInParent()
+        card.security_requirements.append(requirement)
+    return card
 
 
-a2a_app = build_a2a_app(root_agent, build_agent_card())
+API_KEYS = keys_from_env(A2A_KEYS_ENV)
+a2a_app = build_a2a_app(
+    root_agent, build_agent_card(secured=bool(API_KEYS)), api_keys=API_KEYS
+)
 
 if __name__ == "__main__":
     uvicorn.run(a2a_app, host=A2A_HOST, port=A2A_PORT)
