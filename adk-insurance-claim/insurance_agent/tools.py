@@ -394,9 +394,16 @@ def _needs_human_approval(
 ) -> bool:
     """Ask a human to confirm approvals above the threshold.
 
-    ADK passes this every argument of finalize_decision; only status matters.
+    ADK runs this before finalize_decision itself, so it applies the
+    guardrail first: an approval the guardrail would block goes straight to
+    finalize_decision (which returns the error to the model) instead of
+    asking a human to confirm it. ADK passes every argument of
+    finalize_decision; only status matters.
     """
     if status != "approved":
+        return False
+    error, _ = _check_proposal(status, tool_context.state.to_dict())
+    if error:
         return False
     payout = tool_context.state.get(PAYOUT_ESTIMATION) or {}
     return float(payout.get("approved_amount") or 0) > APPROVAL_CONFIRMATION_THRESHOLD

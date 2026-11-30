@@ -64,8 +64,10 @@ SPECIALIST_MODEL = os.getenv("INSURANCE_AGENT_MODEL", "gemini-2.5-flash")
 
 _DETERMINISTIC = types.GenerateContentConfig(temperature=0)
 
-# Name of the function call ADK emits when a tool asks for confirmation.
+# Function calls that pause a run: a tool asking for confirmation, and the
+# model asking the user a question.
 CONFIRMATION_CALL = "adk_request_confirmation"
+REQUEST_INPUT_CALL = "adk_request_input"
 
 
 # --------------------------------------------------------------------------
@@ -162,7 +164,9 @@ How to work:
   ingest_claim again with all the facts.
 - Gather the evidence you need before deciding: check_policy and
   run_fraud_check are independent. estimate_payout needs both.
-- If the policy check fails, you can decide without the remaining steps.
+- If the policy is invalid or does not cover the claim type, reject the
+  claim; you can decide without the remaining steps. That is company
+  policy, not a doubtful case.
 - If the fraud check shows indicators with a risk score from
   {ELEVATED_FRAUD_RISK} up to {HIGH_FRAUD_RISK}, call fraud_investigator
   before deciding, with a short note on what looks suspicious.
@@ -212,49 +216,64 @@ root_agent = LlmAgent(
 )
 
 
-class PendingApprovalNotice(BasePlugin):
-    """Tell the claimant when an approval is waiting for adjuster sign-off.
+class PauseNotice(BasePlugin):
+    """Tell the claimant why the run paused.
 
-    The run pauses as soon as finalize_decision asks for confirmation, before
-    the model can reply, so the claimant would otherwise see nothing. This
-    adds a status message, built from session state, to the confirmation
-    request event.
+    A run pauses as soon as a tool asks for confirmation or the model calls
+    request_input, before the model can reply in text. A client that only
+    shows text would show the claimant nothing. This adds a text message to
+    the pausing event:
+
+    - approval confirmation: a status message built from session state;
+    - request_input: the question the model asked.
     """
 
     def __init__(self) -> None:
-        super().__init__(name="pending_approval_notice")
+        super().__init__(name="pause_notice")
 
     async def on_event_callback(
         self, *, invocation_context: InvocationContext, event: Event
     ) -> Optional[Event]:
         parts = (event.content and event.content.parts) or []
-        if not any(
-            p.function_call and p.function_call.name == CONFIRMATION_CALL
-            for p in parts
-        ):
+        if any(p.text for p in parts):
             return None
-        state = invocation_context.session.state
+        names = {p.function_call.name for p in parts if p.function_call}
+        if CONFIRMATION_CALL in names:
+            notice = self._approval_notice(invocation_context.session.state)
+        elif REQUEST_INPUT_CALL in names:
+            notice = next(
+                (p.function_call.args or {}).get("message")
+                for p in parts
+                if p.function_call and p.function_call.name == REQUEST_INPUT_CALL
+            )
+        else:
+            return None
+        if not notice:
+            return None
+        updated = event.model_copy(deep=True)
+        updated.content.parts = [types.Part(text=notice), *updated.content.parts]
+        return updated
+
+    @staticmethod
+    def _approval_notice(state: Any) -> Optional[str]:
         payout = state.get(PAYOUT_ESTIMATION) or {}
         claim = state.get(CLAIM_DATA) or {}
         amount = payout.get("approved_amount")
         if amount is None:
             return None
-        notice = (
+        return (
             f"Claim {claim.get('claim_id', '')} qualifies for an estimated "
             f"payout of {amount:,.2f} {payout.get('currency', 'USD')}. "
             "Approvals of this size need sign-off from a claims adjuster; "
             "the approval is waiting for that confirmation."
         )
-        updated = event.model_copy(deep=True)
-        updated.content.parts = [types.Part(text=notice), *updated.content.parts]
-        return updated
 
 
 # Resumable so request_input and approval confirmations can pause and resume.
 app = App(
     name="insurance_agent",
     root_agent=root_agent,
-    plugins=[PendingApprovalNotice()],
+    plugins=[PauseNotice()],
     resumability_config=ResumabilityConfig(is_resumable=True),
 )
 
