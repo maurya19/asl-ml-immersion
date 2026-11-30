@@ -1,6 +1,6 @@
 """Run one sample claim through the workflow without calling Gemini.
 
-Open this file in VS Code, set breakpoints in insurance_agent/agent.py, then
+Open this file in VS Code, set breakpoints in insurance_agent/workflow.py, then
 press F5 and choose "Python Debugger: Current File".
 """
 
