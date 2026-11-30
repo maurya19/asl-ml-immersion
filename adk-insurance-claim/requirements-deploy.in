@@ -1,0 +1,9 @@
+# Runtime dependencies of the MCP and A2A servers (the Docker image).
+# Compile the pinned lock with:
+#   uv pip compile requirements-deploy.in -o requirements-deploy.txt --python-version 3.12
+google-adk[a2a,mcp]==2.15.1
+a2a-sdk==1.4.0
+mcp==1.30.0
+uvicorn
+httpx
+python-dotenv
